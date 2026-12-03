@@ -77,6 +77,7 @@ h1 .hl{background:linear-gradient(transparent 62%,color-mix(in srgb,var(--accent
 .icons{display:flex;gap:6px;flex-wrap:wrap}
 .icons button{font-size:24px;width:44px;height:44px;border-radius:12px;border:2px solid var(--line);background:var(--surface-2)}
 .icons button[aria-pressed="true"]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 15%,var(--surface))}
+#results{display:flex;flex-direction:column;gap:18px}
 .wrap{max-width:860px;margin:0 auto;padding-block:20px 80px;
   padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));
   display:flex;flex-direction:column;gap:18px}
@@ -336,19 +337,11 @@ function itemHTML(it,showWhere){const e=expState(it);
     <span class="meta">${showWhere?'在 '+esc(whereText(it)):''}${showWhere&&it.note?' · ':''}${it.note?esc(it.note):''}</span></span>
     <span class="qty">×${esc(it.qty||1)}</span></button>`}
 
-function render(){
-  document.getElementById('fab').hidden=false;
-  if(view.cab&&cabById(view.cab))return renderCab();
-  view.cab=null;
+let composing=false; // 手機注音／拼音輸入法正在選字
+function resultsHTML(){
   const q=view.q.trim().toLowerCase();
-  const total=state.items.reduce((s,i)=>s+(+i.qty||1),0);
   const alerts=state.items.filter(i=>expState(i));
-  let h=`<header class="top"><div class="room-row"><h1><span class="hl">${esc(state.room)}</span></h1>
-    <span class="room-meta"><span class="stats">${state.cabinets.length} 個櫃子 · ${state.items.length} 種東西 · 共 ${total} 件</span>
-    <button class="sync ${syncState.cls}" id="syncChip" type="button" title="點一下立即同步"><span class="dot"></span><span>${esc(syncState.txt)}</span></button>
-    <button class="gear" id="gear" type="button">⚙️ 設定</button></span></div>
-    <label class="search"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-    <input id="q" type="search" placeholder="找東西：例如 護照、電池…" value="${esc(view.q)}" autocomplete="off"></label></header>`;
+  let h='';
   if(state.sample)h+=`<div class="notice"><span>現在看到的是範例東西，先玩玩看。</span><button class="btn small" id="clearSample" type="button">清掉範例，從空房間開始</button></div>`;
   if(q){
     const res=state.items.filter(i=>(i.name+' '+(i.note||'')+' '+(i.spot||'')).toLowerCase().includes(q));
@@ -361,16 +354,42 @@ function render(){
       <span class="peek">${its.length?its.map(i=>esc(i.name)).join('、'):'還是空的'}</span></button>`}).join('')}
       <button class="cab add" type="button" id="addCab">＋ 新增櫃子</button></div>`;
   }
-  app.innerHTML=h;
-  const qi=document.getElementById('q');
-  qi.addEventListener('input',()=>{view.q=qi.value;const p=qi.selectionStart;render();const n=document.getElementById('q');n.focus();try{n.setSelectionRange(p,p)}catch(e){}});
+  return h;
+}
+function bindResults(){
   bindCommon();
-  document.getElementById('syncChip').onclick=()=>{if(!meta.pw)pwSheet();else meta.dirty?push():pull()};
-  document.getElementById('gear').onclick=settingsSheet;
   const cs=document.getElementById('clearSample');
   if(cs)armable(cs,'再按一次：清空全部範例',()=>{state={room:state.room,cabinets:[],items:[],history:{}};save();render();toast('房間清空了，先新增一個櫃子吧')});
   const af=document.getElementById('addFromQ');if(af)af.onclick=()=>itemSheet(null,{name:view.q});
   const ac=document.getElementById('addCab');if(ac)ac.onclick=()=>cabSheet(null);
+}
+function refreshResults(){const box=document.getElementById('results');if(!box)return render();box.innerHTML=resultsHTML();bindResults()}
+function render(){
+  document.getElementById('fab').hidden=false;
+  if(composing&&document.getElementById('q'))return; // 選字時不重畫，避免打斷輸入法
+  const old=document.getElementById('q');
+  const hadFocus=!!old&&document.activeElement===old;
+  const caret=hadFocus?old.selectionStart:0;
+  if(view.cab&&cabById(view.cab))return renderCab();
+  view.cab=null;
+  const total=state.items.reduce((s,i)=>s+(+i.qty||1),0);
+  let h=`<header class="top"><div class="room-row"><h1><span class="hl">${esc(state.room)}</span></h1>
+    <span class="room-meta"><span class="stats">${state.cabinets.length} 個櫃子 · ${state.items.length} 種東西 · 共 ${total} 件</span>
+    <button class="sync ${syncState.cls}" id="syncChip" type="button" title="點一下立即同步"><span class="dot"></span><span>${esc(syncState.txt)}</span></button>
+    <button class="gear" id="gear" type="button">⚙️ 設定</button></span></div>
+    <label class="search"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input id="q" type="search" placeholder="找東西：例如 護照、電池…" value="${esc(view.q)}" autocomplete="off"></label></header>`;
+  app.innerHTML=h+`<div id="results">${resultsHTML()}</div>`;
+  const qi=document.getElementById('q');
+  // 打中文時：選字中（composing）先不搜尋，選完字送出才搜尋；而且只更新下面的結果，搜尋框本身不重畫
+  qi.addEventListener('compositionstart',()=>{composing=true});
+  qi.addEventListener('blur',()=>{composing=false});
+  qi.addEventListener('compositionend',()=>{composing=false;view.q=qi.value;refreshResults()});
+  qi.addEventListener('input',e=>{view.q=qi.value;if(composing||e.isComposing)return;refreshResults()});
+  if(hadFocus){qi.focus();try{qi.setSelectionRange(caret,caret)}catch(e){}}
+  bindResults();
+  document.getElementById('syncChip').onclick=()=>{if(!meta.pw)pwSheet();else meta.dirty?push():pull()};
+  document.getElementById('gear').onclick=settingsSheet;
 }
 function renderCab(){
   const c=cabById(view.cab);const its=state.items.filter(i=>i.cab===c.id);
@@ -466,8 +485,9 @@ function itemSheet(it,pre){
   const del=$('f-del');if(del)armable(del,'再按一次確認刪除',()=>{state.items=state.items.filter(i=>i.id!==it.id);save();closeSheet();render();toast('已刪除')});
   if(isNew&&!d.name)setTimeout(()=>$('f-name').focus(),50);
 }
-const VERSION='1.4';
+const VERSION='1.5';
 const CHANGELOG=[
+  ['1.5','2026-12-03',['修正：手機用注音輸入法在搜尋框打字時，會變成只剩拼音字母（b o p o m o f o）的問題']],
   ['1.4','2026-11-19',['新增「待加入清單」：Claude 寫進試算表的東西，網頁打開時會自動放進對應的櫃子','設定裡可以按「現在檢查待加入」']],
   ['1.3','2026-11-03',['新增「設定」：同步狀態、主題、房間名稱、備份與還原、更新日誌','自動備份：停止操作 5 分鐘或離開網頁時，自動備份到雲端硬碟，可從設定還原']],
   ['1.2','2026-11-03',['加入雲端同步：手機、電腦共用同一份資料','試算表「物品清單」分頁自動列出所有東西']],
