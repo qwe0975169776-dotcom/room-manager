@@ -274,6 +274,12 @@ function readInbox(){return new Promise((ok,bad)=>{
   document.head.appendChild(sc)})}
 function findCab(v){v=String(v||'').trim().toLowerCase();if(!v)return null;
   return state.cabinets.find(c=>String(c.code).toLowerCase()===v)||state.cabinets.find(c=>c.name.toLowerCase()===v)||state.cabinets.find(c=>c.name.toLowerCase().includes(v))}
+function parseExp(cell){if(!cell||cell.v==null)return'';const v=cell.v;
+  if(typeof v==='string'){const m=v.match(/^Date\((\d+),(\d+),(\d+)/);
+    if(m)return `${m[1]}-${String(+m[2]+1).padStart(2,'0')}-${String(+m[3]).padStart(2,'0')}`;
+    const d=v.trim().replace(/\//g,'-').match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+    return d?`${d[1]}-${d[2].padStart(2,'0')}-${d[3].padStart(2,'0')}`:''}
+  return''}
 async function importInbox(manual){
   if(inboxBusy)return;inboxBusy=true;
   try{
@@ -285,9 +291,12 @@ async function importInbox(manual){
     for(const row of (res.table.rows||[])){
       const c=row.c||[];const id=val(c[0]),name=val(c[2]);
       if(!id||!name||state.imported.includes(id))continue;
-      const cab=findCab(val(c[1]));if(!cab){miss++;continue}
+      let cab=findCab(val(c[1]));
+      if(!cab){const cn=val(c[1]);
+        if(cn.length>1){cab={id:uid(),code:nextCode(),name:cn,tape:TAPES[state.cabinets.length%TAPES.length][0],icon:/貓|猫/.test(cn)?'🐱':'📦'};state.cabinets.push(cab)}
+        else{miss++;continue}}
       const qty=Math.max(1,parseInt(val(c[3]))||1),spot=val(c[4]),note=val(c[5]);
-      state.items.push({id:uid(),cab:cab.id,name,spot,qty,exp:'',note,photo:''});
+      state.items.push({id:uid(),cab:cab.id,name,spot,qty,exp:parseExp(c[6]),note,photo:''});
       state.history[name]={cab:cab.id,spot};state.imported.push(id);added++;where.add(cab.code);
     }
     if(added){save();if(overlay.hidden)render();toast(`📥 從待加入清單放進 ${added} 樣東西（${[...where].join('、')} 櫃）`)}
@@ -485,8 +494,9 @@ function itemSheet(it,pre){
   const del=$('f-del');if(del)armable(del,'再按一次確認刪除',()=>{state.items=state.items.filter(i=>i.id!==it.id);save();closeSheet();render();toast('已刪除')});
   if(isNew&&!d.name)setTimeout(()=>$('f-name').focus(),50);
 }
-const VERSION='1.5';
+const VERSION='1.6';
 const CHANGELOG=[
+  ['1.6','2026-12-19',['「待加入清單」現在讀得到到期日','清單裡寫的櫃子如果還沒有，會自動新增（例如「貓咪櫃子」）']],
   ['1.5','2026-12-03',['修正：手機用注音輸入法在搜尋框打字時，會變成只剩拼音字母（b o p o m o f o）的問題']],
   ['1.4','2026-11-19',['新增「待加入清單」：Claude 寫進試算表的東西，網頁打開時會自動放進對應的櫃子','設定裡可以按「現在檢查待加入」']],
   ['1.3','2026-11-03',['新增「設定」：同步狀態、主題、房間名稱、備份與還原、更新日誌','自動備份：停止操作 5 分鐘或離開網頁時，自動備份到雲端硬碟，可從設定還原']],
